@@ -159,36 +159,36 @@ try:
         for i, fixture in enumerate(away_fixtures, start=1):
             url = fixture["url"]
             if url in address_cache:
-                postcode, address = address_cache[url]
-            else:
-                try:
+                continue
+        
+            postcode, address = None, None
+            try:
+                driver.get(url)
+                time.sleep(random.uniform(2, 4))
+        
+                # 1. Detect Cloudflare interstitial and retry once
+                src_lower = driver.page_source.lower()
+                if any(s in src_lower for s in
+                       ("just a moment", "checking your browser", "cf-challenge")):
+                    print(f"   ⚠ CF interstitial on {url}, retrying in 10s")
+                    time.sleep(random.uniform(8, 12))
                     driver.get(url)
-                    time.sleep(random.uniform(2, 4))  # gentle pace
-
-                    postcode, address = None, None
-                    # Wait for the address block; fall through silently if missing
-                    try:
-                        WebDriverWait(driver, 10).until(
-                            EC.presence_of_element_located((By.XPATH, '//address/p'))
-                        )
-                        raw = driver.find_element(By.XPATH, '//address/p').text
-                        postcode, address = extract_address(raw)
-                    except Exception:
-                        # No <address><p> on the page — try the whole address text as a fallback
-                        try:
-                            raw = driver.find_element(By.XPATH, '//address').text
-                            postcode, address = extract_address(raw)
-                        except Exception:
-                            pass
-
-                    address_cache[url] = (postcode, address)
-
-                except Exception as e:
-                    print(f"   [{i}/{len(away_fixtures)}] Error fetching {url}: {e}")
-                    address_cache[url] = (None, None)
-
-            if i % 10 == 0 or i == len(away_fixtures):
-                print(f"   Fetched {i}/{len(away_fixtures)} addresses")
+                    time.sleep(random.uniform(3, 5))
+        
+                # 2. Wait until the address element *has text*, not just exists
+                WebDriverWait(driver, 15).until(
+                    lambda d: d.find_element(By.XPATH, '//address').text.strip() != ""
+                )
+                raw = driver.find_element(By.XPATH, '//address').text
+                postcode, address = extract_address(raw)
+                print(f"   [{i}/{len(away_fixtures)}] ✓ {url.split('id=')[-1]} → {postcode or '(no postcode)'}")
+        
+            except TimeoutException:
+                print(f"   [{i}/{len(away_fixtures)}] ⚠ No address rendered for {url} after 15s")
+            except Exception as e:
+                print(f"   [{i}/{len(away_fixtures)}] ⚠ Error on {url}: {type(e).__name__}: {e}")
+        
+            address_cache[url] = (postcode, address)
 
         # ------------------------------------------------------------------
         # Phase 3: stitch addresses back into the dataframes

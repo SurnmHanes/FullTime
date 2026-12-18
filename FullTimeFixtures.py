@@ -56,7 +56,7 @@ all_dfs = []
 away_fixtures = []  # each entry: {"df_index": i, "url": url}
 
 try:
-    with uc.Chrome(options=options, use_subprocess=True, version_main=157) as driver:
+    with uc.Chrome(options=options, use_subprocess=True) as driver:
            
         driver.execute_cdp_cmd("Page.addScriptToEvaluateOnNewDocument", {
             "source": "Object.defineProperty(navigator, 'webdriver', {get: () => undefined})"

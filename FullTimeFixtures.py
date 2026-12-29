@@ -4,6 +4,7 @@ from selenium.webdriver.common.by import By
 import time
 from selenium.webdriver.support.ui import WebDriverWait
 from selenium.webdriver.support import expected_conditions as EC 
+from selenium.common.exceptions import TimeoutException
 import random
 import re
 
@@ -27,6 +28,17 @@ POSTCODE_RE = re.compile(
     r"(([A-Za-z][0-9][A-Za-z])|([A-Za-z][A-Ha-hJ-Yj-y][0-9][A-Za-z]?))))"
     r"\s?[0-9][A-Za-z]{2})\b"
 )
+
+# ----------------------------------------------------------------------
+# NEW: map each player to their team name(s), so we can tell home vs away.
+# Replace the placeholder strings with the actual team names as they appear
+# in the "Home Team" / "Away Team" columns.
+# ----------------------------------------------------------------------
+PLAYER_TEAMS = {
+    "Max":  ["Blaby & Whetstone U12 Saturday Elites", "Blaby & Whetstone U12 Rangers"],
+    "Leo":  ["Allexton & New Parks Junior U13 Hawks"],
+    "Nyla": ["Wigston Willow U10 Tornadoes"],
+}
 
 def extract_address(raw):
     """Return (postcode_or_None, fallback_first_two_lines)."""
@@ -53,7 +65,7 @@ def extract_address(raw):
 all_dfs = []
 
 # A list to store (fixture_url) for away games, plus which DataFrame/row they belong to
-away_fixtures = []  # each entry: {"df_index": i, "url": url}
+away_fixtures = []  # each entry: {"temp_df": df, "local_idx": i, "url": url}
 
 try:
     with uc.Chrome(options=options, use_subprocess=True, version_main=158, force_download=True) as driver:
@@ -129,19 +141,25 @@ try:
                 # Track which URL/Source it came from (helpful for debugging)
                 temp_df['Source_Page'] = f"Page {index}"
 
-                # Placeholder columns for address info (filled later for MJPL away games only)
+                # Placeholder columns for address info (filled later for away games only)
                 temp_df['Postcode'] = None
                 temp_df['Address'] = None
 
-                # Get the fixture URLs for games (only for the first page, which is MJPL fixtures)
-                if index == 1:
-                    for local_idx, fixture_url in enumerate(page_fixture_urls):
-                        if fixture_url:  # only record if a URL exists
-                            away_fixtures.append({
-                                "temp_df": temp_df,
-                                "local_idx": local_idx,
-                                "url": fixture_url
-                            })
+                # ----------------------------------------------------------
+                # Collect away-fixture URLs for EVERY page, not just page 1,
+                # and only when the player's team is the Away Team.
+                # ----------------------------------------------------------
+                for local_idx, fixture_url in enumerate(page_fixture_urls):
+                    if not fixture_url:
+                        continue
+                    player = temp_df.at[local_idx, 'Player']
+                    away_team = temp_df.at[local_idx, 'Away Team']
+                    if away_team in PLAYER_TEAMS.get(player, []):
+                        away_fixtures.append({
+                            "temp_df": temp_df,
+                            "local_idx": local_idx,
+                            "url": fixture_url
+                        })
 
                 all_dfs.append(temp_df)
 
@@ -149,9 +167,9 @@ try:
                 print(f"Error scraping page {index}: {e}")
 
         # ------------------------------------------------------------------
-        # Phase 2: visit each fixture page and pull the address block
+        # Phase 2: visit each away fixture page and pull the address block
         # ------------------------------------------------------------------
-        print(f"\nNow fetching addresses for {len(away_fixtures)} fixtures...")
+        print(f"\nNow fetching addresses for {len(away_fixtures)} away fixtures...")
 
         # Cache by URL to avoid re-visiting the same fixture (e.g. if it appears twice)
         address_cache = {}
